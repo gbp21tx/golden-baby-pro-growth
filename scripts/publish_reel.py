@@ -14,9 +14,9 @@ with open("reels/schedule.csv", newline="", encoding="utf-8") as file:
     rows = list(csv.DictReader(file))
 today = datetime.datetime.now(ZoneInfo("America/Chicago")).date()
 day = today.strftime("%A")
-# Alternate on Mondays, including across ISO year boundaries.
+# Rotate three sets on Mondays, including across ISO year boundaries.
 weeks = (today - datetime.date(2026, 11, 23)).days // 7
-rotation = "30s" if weeks % 2 == 0 else "v2"
+rotation = ("30s", "v2", "batch2")[weeks % 3]
 entry = next(row for row in rows if row["day"] == day and row["week"] == rotation)
 base_url = os.getenv("REELS_PUBLIC_BASE_URL", "").strip().rstrip("/")
 if not base_url:
@@ -24,13 +24,13 @@ if not base_url:
 video_url = base_url + "/" + quote(entry["file"])
 if not video_url.startswith("https://"):
     raise RuntimeError("Public media URL must use HTTPS")
-if rotation == "30s":
+if rotation != "v2":
     try:
         with urlopen(Request(video_url, method="HEAD"), timeout=20) as response:
             if response.status != 200 or "video/" not in response.headers.get("Content-Type", ""):
                 raise ValueError("30-second video is not available as a video resource")
     except (OSError, ValueError) as error:
-        print("30-second video unavailable; using likeness Reel:", type(error).__name__)
+        print("Scheduled 30-second Reel unavailable; using likeness Reel:", type(error).__name__)
         rotation = "v2"
         entry = next(row for row in rows if row["day"] == day and row["week"] == rotation)
         video_url = base_url + "/" + quote(entry["file"])
