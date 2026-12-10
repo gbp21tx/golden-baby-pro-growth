@@ -9,7 +9,8 @@ on:
         default: "true"
         options: ["true", "false"]
   schedule:
-    - cron: '0 15 * * *'
+    - cron: '7 9 * * *'
+      timezone: America/Chicago
 permissions:
   contents: read
 concurrency:
