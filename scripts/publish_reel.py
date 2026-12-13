@@ -14,10 +14,13 @@ with open("reels/schedule.csv", newline="", encoding="utf-8") as file:
     rows = list(csv.DictReader(file))
 today = datetime.datetime.now(ZoneInfo("America/Chicago")).date()
 day = today.strftime("%A")
-# Rotate three sets on Mondays, including across ISO year boundaries.
+# Rotate sets on Mondays, including across ISO year boundaries.
 weeks = (today - datetime.date(2026, 11, 23)).days // 7
-rotation = ("30s", "v2", "batch2")[weeks % 3]
-entry = next(row for row in rows if row["day"] == day and row["week"] == rotation)
+rotation = ("30s", "v2", "batch2", "batch3")[weeks % 4]
+entries = {(row["week"], row["day"]): row for row in rows}
+if rotation == "batch3" and (rotation, day) not in entries:
+    rotation = "batch2"
+entry = entries[rotation, day]
 base_url = os.getenv("REELS_PUBLIC_BASE_URL", "").strip().rstrip("/")
 if not base_url:
     raise RuntimeError("Missing repository variable REELS_PUBLIC_BASE_URL")
@@ -32,7 +35,7 @@ if rotation != "v2":
     except (OSError, ValueError) as error:
         print("Scheduled 30-second Reel unavailable; using likeness Reel:", type(error).__name__)
         rotation = "v2"
-        entry = next(row for row in rows if row["day"] == day and row["week"] == rotation)
+        entry = entries[rotation, day]
         video_url = base_url + "/" + quote(entry["file"])
 print("Day:", day, "Song:", entry["song"])
 print("Rotation:", rotation)
