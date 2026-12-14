@@ -1,18 +1,7 @@
 name: Golden Baby Pro Daily Instagram Reels
 on:
-  workflow_dispatch:
-    inputs:
-      dry_run:
-        description: "Preview without publishing"
-        type: choice
-        required: true
-        default: "true"
-        options: ["true", "false"]
-  schedule:
-    - cron: '0 9 * * *'
-      timezone: America/Chicago
-    - cron: '7 12,16,20 * * *'
-      timezone: America/Chicago
+  push:
+    branches: [manual/supa-nova-2026-12-13]
 permissions:
   contents: read
 concurrency:
@@ -23,6 +12,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
+      - name: Verify Sunday date and automatic publishing
+        env:
+          ENABLE_AUTO_REELS: ${{ vars.ENABLE_AUTO_REELS }}
+        run: |
+          test "$(TZ=America/Chicago date +%F)" = "2026-12-13"
+          test "$ENABLE_AUTO_REELS" = true
       - uses: actions/checkout@v4
       - name: Select and publish daily Reel
         env:
@@ -31,5 +26,5 @@ jobs:
           REELS_PUBLIC_BASE_URL: ${{ vars.REELS_PUBLIC_BASE_URL }}
           ENABLE_AUTO_REELS: ${{ vars.ENABLE_AUTO_REELS }}
           EVENT_NAME: ${{ github.event_name }}
-          DRY_RUN: ${{ inputs.dry_run }}
+          DRY_RUN: "false"
         run: python3 scripts/publish_reel.py
