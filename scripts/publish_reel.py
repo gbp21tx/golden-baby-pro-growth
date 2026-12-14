@@ -12,15 +12,87 @@ if scheduled and os.getenv("ENABLE_AUTO_REELS") != "true":
 
 with open("reels/schedule.csv", newline="", encoding="utf-8") as file:
     rows = list(csv.DictReader(file))
-today = datetime.datetime.now(ZoneInfo("America/Chicago")).date()
-day = today.strftime("%A")
+central = ZoneInfo("America/Chicago")
+now = datetime.datetime.now(central)
+target = now.date()
+if scheduled and now.time() < datetime.time(9, 7):
+    target -= datetime.timedelta(days=1)
+print("Rotation date:", target)
+day = target.strftime("%A")
 # Rotate sets on Mondays, including across ISO year boundaries.
-weeks = (today - datetime.date(2026, 11, 23)).days // 7
+weeks = (target - datetime.date(2026, 11, 23)).days // 7
 rotation = ("30s", "v2", "batch2", "batch3")[weeks % 4]
 entries = {(row["week"], row["day"]): row for row in rows}
 if rotation == "batch3" and (rotation, day) not in entries:
     rotation = "batch2"
 entry = entries[rotation, day]
+
+def record(message):
+    print(message)
+    if os.getenv("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            print(message, file=summary)
+            print(file=summary)
+
+
+token = os.getenv("META_ACCESS_TOKEN", "").strip()
+user_id = os.getenv("INSTAGRAM_USER_ID", "").strip()
+if not dry_run and (not token or not user_id):
+    raise RuntimeError("Missing GitHub secrets META_ACCESS_TOKEN or INSTAGRAM_USER_ID")
+api = "https://graph.facebook.com/v27.0"
+def request(endpoint, params, method="GET"):
+    params = {**params, "access_token": token}
+    url = f"{api}/{endpoint}"
+    data = urlencode(params).encode() if method == "POST" else None
+    if method == "GET":
+        url += "?" + urlencode(params)
+    try:
+        with urlopen(Request(url, data=data, method=method), timeout=60) as response:
+            return json.load(response)
+    except HTTPError as error:
+        try:
+            details = json.loads(error.read().decode("utf-8", "replace")).get("error", {})
+            print("Meta API error:", json.dumps({k: details.get(k) for k in ("message", "code", "error_subcode", "type")}))
+        except ValueError:
+            print("Meta HTTP error", error.code)
+        raise RuntimeError(f"Meta API HTTP {error.code}") from None
+
+
+def already_published():
+    # Use Instagram as the durable record, including posts from interrupted runs.
+    params = {"fields": "id,caption,timestamp,media_product_type", "limit": 50}
+    by_caption = {row["caption"].strip(): row for row in rows}
+    latest = None
+    while True:
+        page = request(f"{user_id}/media", params)
+        for media in page["data"]:
+            if media["media_product_type"] != "REELS":
+                continue
+            posted = datetime.datetime.fromisoformat(media["timestamp"]).astimezone(central)
+            row = by_caption.get((media.get("caption") or "").strip())
+            if row is None:
+                continue
+            if latest is None or posted > latest:
+                latest = posted
+                record(f"Last published: {row['song']} ({media['id']}) at {posted.isoformat()}")
+            if posted.date() >= target and row["day"] == day:
+                record(f"Already published for {target}: {row['song']} ({media['id']}). Skipping.")
+                return True
+        paging = page.get("paging", {})
+        if not paging.get("next") or (page["data"] and all(
+            datetime.datetime.fromisoformat(item["timestamp"]).astimezone(central).date() < target
+            for item in page["data"]
+        )):
+            return False
+        cursor = paging["cursors"]["after"]
+        if not page["data"] or cursor == params.get("after"):
+            raise RuntimeError("Instagram media history incomplete")
+        params["after"] = cursor
+
+
+if not dry_run and already_published():
+    sys.exit(0)
+
 base_url = os.getenv("REELS_PUBLIC_BASE_URL", "").strip().rstrip("/")
 if not base_url:
     raise RuntimeError("Missing repository variable REELS_PUBLIC_BASE_URL")
@@ -43,28 +115,6 @@ print("Video URL:", video_url)
 if dry_run:
     print("DRY RUN; no post sent. Caption:", entry["caption"])
     sys.exit(0)
-token = os.getenv("META_ACCESS_TOKEN", "").strip()
-user_id = os.getenv("INSTAGRAM_USER_ID", "").strip()
-if not token or not user_id:
-    raise RuntimeError("Missing GitHub secrets META_ACCESS_TOKEN or INSTAGRAM_USER_ID")
-api = "https://graph.facebook.com/v27.0"
-def request(endpoint, params, method="GET"):
-    params = {**params, "access_token": token}
-    url = f"{api}/{endpoint}"
-    data = urlencode(params).encode() if method == "POST" else None
-    if method == "GET":
-        url += "?" + urlencode(params)
-    try:
-        with urlopen(Request(url, data=data, method=method), timeout=60) as response:
-            return json.load(response)
-    except HTTPError as error:
-        try:
-            details = json.loads(error.read().decode("utf-8", "replace")).get("error", {})
-            print("Meta API error:", json.dumps({k: details.get(k) for k in ("message", "code", "error_subcode", "type")}))
-        except ValueError:
-            print("Meta HTTP error", error.code)
-        raise RuntimeError(f"Meta API HTTP {error.code}") from None
-
 print("Creating Instagram Reel container")
 container = request(f"{user_id}/media", {
     "media_type": "REELS",
@@ -83,5 +133,11 @@ for attempt in range(36):
     time.sleep(10)
 else:
     raise TimeoutError("Reel processing timed out")
+if scheduled and datetime.datetime.now(central) >= datetime.datetime.combine(
+    target + datetime.timedelta(days=1), datetime.time(9, 7), central
+):
+    sys.exit("Rotation window ended during processing")
 published = request(f"{user_id}/media_publish", {"creation_id": container}, method="POST")
 print("Published Reel ID:", published["id"])
+
+record(f"Published for {target}: {entry['song']} ({published['id']})")
