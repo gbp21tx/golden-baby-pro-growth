@@ -21,7 +21,7 @@ print("Rotation date:", target)
 day = target.strftime("%A")
 # Rotate sets on Mondays, including across ISO year boundaries.
 weeks = (target - datetime.date(2026, 11, 23)).days // 7
-rotation = ("30s", "v2", "batch2", "batch3")[weeks % 4]
+rotation = ("30s", "v2", "batch2", "batch3", "batch4")[weeks % 5]
 entries = {(row["week"], row["day"]): row for row in rows}
 if rotation == "batch3" and (rotation, day) not in entries:
     rotation = "batch2"
