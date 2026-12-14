@@ -15,7 +15,7 @@ with open("reels/schedule.csv", newline="", encoding="utf-8") as file:
 central = ZoneInfo("America/Chicago")
 now = datetime.datetime.now(central)
 target = now.date()
-if scheduled and now.time() < datetime.time(9, 7):
+if scheduled and now.time() < datetime.time(9, 0):
     target -= datetime.timedelta(days=1)
 print("Rotation date:", target)
 day = target.strftime("%A")
@@ -134,7 +134,7 @@ for attempt in range(36):
 else:
     raise TimeoutError("Reel processing timed out")
 if scheduled and datetime.datetime.now(central) >= datetime.datetime.combine(
-    target + datetime.timedelta(days=1), datetime.time(9, 7), central
+    target + datetime.timedelta(days=1), datetime.time(9, 0), central
 ):
     sys.exit("Rotation window ended during processing")
 published = request(f"{user_id}/media_publish", {"creation_id": container}, method="POST")
