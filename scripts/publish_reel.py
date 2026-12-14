@@ -20,12 +20,12 @@ if scheduled and now.time() < datetime.time(9, 0):
 print("Rotation date:", target)
 day = target.strftime("%A")
 # Rotate sets on Mondays, including across ISO year boundaries.
-weeks = (target - datetime.date(2026, 11, 23)).days // 7
-rotation = ("30s", "v2", "batch2", "batch3", "batch4")[weeks % 5]
+weeks = (target - datetime.date(2026, 11, 30)).days // 7
+rotations = ("30s", "batch2", "batch3", "batch4")
+index = weeks % len(rotations)
+rotation = rotations[index]
 entries = {(row["week"], row["day"]): row for row in rows}
-if rotation == "batch3" and (rotation, day) not in entries:
-    rotation = "batch2"
-entry = entries[rotation, day]
+
 
 def record(message):
     print(message)
@@ -96,19 +96,21 @@ if not dry_run and already_published():
 base_url = os.getenv("REELS_PUBLIC_BASE_URL", "").strip().rstrip("/")
 if not base_url:
     raise RuntimeError("Missing repository variable REELS_PUBLIC_BASE_URL")
-video_url = base_url + "/" + quote(entry["file"])
-if not video_url.startswith("https://"):
-    raise RuntimeError("Public media URL must use HTTPS")
-if rotation != "v2":
+for offset in range(2):
+    rotation = rotations[(index + offset) % len(rotations)]
+    entry = entries[rotation, day]
+    video_url = base_url + "/" + quote(entry["file"])
+    if not video_url.startswith("https://"):
+        raise RuntimeError("Public media URL must use HTTPS")
     try:
         with urlopen(Request(video_url, method="HEAD"), timeout=20) as response:
             if response.status != 200 or "video/" not in response.headers.get("Content-Type", ""):
                 raise ValueError("30-second video is not available as a video resource")
+        break
     except (OSError, ValueError) as error:
-        print("Scheduled 30-second Reel unavailable; using likeness Reel:", type(error).__name__)
-        rotation = "v2"
-        entry = entries[rotation, day]
-        video_url = base_url + "/" + quote(entry["file"])
+        if offset:
+            raise RuntimeError("Scheduled and backup Reels unavailable") from error
+        print("Scheduled Reel unavailable; trying next week's Reel:", type(error).__name__)
 print("Day:", day, "Song:", entry["song"])
 print("Rotation:", rotation)
 print("Video URL:", video_url)
