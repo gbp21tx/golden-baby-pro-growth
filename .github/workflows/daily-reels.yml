@@ -29,6 +29,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+          path: publisher
+          sparse-checkout: |
+            /scripts/publish_reel.py
+            /reels/schedule.csv
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Select and publish daily Reel
         env:
@@ -38,4 +43,5 @@ jobs:
           ENABLE_AUTO_REELS: ${{ vars.ENABLE_AUTO_REELS }}
           EVENT_NAME: schedule
           DRY_RUN: "false"
+        working-directory: publisher
         run: python3 scripts/publish_reel.py
